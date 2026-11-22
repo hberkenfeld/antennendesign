@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antennensimulator NEC-2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Sofia+Sans+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: präzises Messinstrument, ruhig, technisch, deutsch
+   IDEA: Laborplatz – links das Modell, rechts der Messschirm mit Diagrammen
+   PICTURE: das live gerechnete Richtdiagramm bzw. die 3D-Geometrie mit Stromverteilung
+   COLOUR and TYPE: Weiß/Schwarz, Zinnober #ff4a1c als Mess-Akzent; Sofia Sans Condensed + Instrument Sans
+   LAYOUT: Kopfzeile, zweispaltig (Eingabe | Ergebnisse), unter 900px gestapelt */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#100d0c);--panel:light-dark(#f5f3f1,#1a1614);--ink:light-dark(#121010,#f1ede9);
+--mute:light-dark(#6a635d,#a59e97);--line:light-dark(#e3dfdb,#2d2724);--acc:light-dark(#ff4a1c,#ff6a40);
+--acc-ink:#fff;--c2:light-dark(#1d5fd6,#78a6ff);--c3:light-dark(#0b8a86,#3cc9c3);--grid:light-dark(#ece8e4,#262120);
+--ok:light-dark(#0b7a43,#4fd18b);--warn:light-dark(#a35a00,#ffb44d);--err:light-dark(#c4210b,#ff7a5c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px max(2vw,14px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px;margin-inline-end:auto}
+.brand svg{flex:none}
+.brand h1{font-size:28px;font-weight:800;letter-spacing:-.01em}
+.brand p{margin:0;color:var(--mute);font-size:13px}
+.tb{display:flex;flex-wrap:wrap;gap:6px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 12px;min-height:40px;white-space:nowrap}
+.btn:hover{border-color:var(--ink)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.btn.pri:hover{filter:brightness(1.05)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{min-height:32px;padding:4px 9px;font-size:13px}
+.app{display:grid;grid-template-columns:minmax(330px,420px) minmax(0,1fr);align-items:start}
+.side{border-inline-end:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--panel);position:sticky;top:0;height:100vh}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;padding:9px 11px;border-bottom:3px solid transparent;color:var(--mute);font-weight:600;min-height:40px}
+.tab[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
+.pane{display:none;padding:14px 14px 20px;overflow:auto}
+.pane.on{display:block}
+.side .pane{flex:1;min-height:0}
+label.f{display:grid;grid-template-columns:minmax(0,1fr) 120px;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+label.f span small{color:var(--mute)}
+input[type=number],input[type=text],select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:36px;width:100%;font-size:16px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.prow{margin:8px 0 10px}
+.prow .ph{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.prow .ph b{font-weight:600}
+.prow .pv{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:10px;align-items:center}
+.prow input[type=number]{min-height:32px;padding:3px 6px;text-align:right}
+.desc{color:var(--mute);font-size:13.5px;margin:6px 0 12px}
+.box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0;background:var(--bg)}
+.box h3{font-size:18px;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.note{font-size:13px;color:var(--mute)}
+.msg{font-size:13px;margin:4px 0;padding:6px 9px;border-radius:6px;border-inline-start:3px solid}
+.msg.e{border-color:var(--err);background:color-mix(in srgb,var(--err) 9%,transparent)}
+.msg.w{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 9%,transparent)}
+.msg.i{border-color:var(--c2);background:color-mix(in srgb,var(--c2) 8%,transparent)}
+.tpl{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px;margin-bottom:10px}
+.tpl button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px 7px;text-align:start;min-height:56px;display:flex;flex-direction:column;gap:2px}
+.tpl button svg{height:26px;width:44px;color:var(--mute)}
+.tpl button span{font-size:13px;font-weight:600;line-height:1.2}
+.tpl button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.tpl button[aria-pressed=true] svg{color:var(--acc)}
+table.ed{border-collapse:collapse;width:100%;font-size:13px}
+table.ed th{font-weight:600;color:var(--mute);text-align:right;padding:3px 2px;white-space:nowrap}
+table.ed td{padding:2px}
+table.ed input,table.ed select{min-height:30px;padding:2px 4px;font-size:13px;text-align:right}
+table.ed select{text-align:left}
+table.ed .x{border:0;background:none;color:var(--mute);font-size:18px;min-height:30px;padding:0 6px}
+table.ed .x:hover{color:var(--err)}
+.scroll{overflow-x:auto}
+.runbar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.runbar .st{font-size:13px;color:var(--mute);flex:1 1 140px}
+.chk{display:flex;gap:6px;align-items:center;font-size:14px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.main{display:flex;flex-direction:column;min-height:0}
+.kpis{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.kpi{flex:1 1 118px}.kpi:first-child{flex:2 1 220px}
+.kpi{padding:10px 14px;border-inline-end:1px solid var(--line)}
+.kpi small{display:block;color:var(--mute);font-size:12.5px}
+.kpi b{font-family:"Sofia Sans Condensed",sans-serif;font-weight:800;font-size:clamp(21px,2.1vw,28px);line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi b.hi{color:var(--acc)}
+.kpi i{font-style:normal;color:var(--mute);font-size:12.5px;white-space:nowrap}
+.views .tab{padding-inline:12px}
+.vp{display:none;padding:12px max(1.5vw,12px) 18px;flex:1}
+.vp.on{display:flex;flex-direction:column;gap:10px}
+.fig{position:relative;height:clamp(340px,64vh,700px);border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden;touch-action:none}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.fig .lg{position:absolute;left:10px;top:8px;right:10px;font-size:12.5px;color:var(--mute);pointer-events:none}
+.fig .lg b{color:var(--ink)}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px}
+.duo .fig{height:clamp(320px,50vh,540px)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);align-items:center}
+.legend i{display:inline-block;width:20px;height:0;border-top:2px solid;vertical-align:middle;margin-inline-end:5px}
+pre{overflow:auto;font:12px/1.4 ui-monospace,Consolas,monospace;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0;max-height:62vh}
+table.res{border-collapse:collapse;font-size:14px;width:100%}
+table.res td,table.res th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.res th:first-child,table.res td:first-child{text-align:left}
+.modal{position:fixed;inset:0;background:color-mix(in srgb,#000 45%,transparent);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal.on{display:flex}
+.dlg{background:var(--bg);border-radius:12px;max-width:820px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.dlg h2{font-size:28px;margin-bottom:8px}
+.dlg textarea{min-height:240px;font:12px/1.4 ui-monospace,Consolas,monospace}
+.dlg h3{font-size:20px;margin:16px 0 4px}
+.dlg p,.dlg li{max-width:72ch}
+.banner{font-size:13px;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px dashed var(--line);margin-bottom:10px}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.side{border-inline-end:0;border-bottom:1px solid var(--line);position:static;height:auto}.fig{height:340px}.duo .fig{height:320px}}
+@media(max-width:600px){.brand h1{font-size:23px}.kpi{padding:8px 10px}label.f{grid-template-columns:minmax(0,1fr) 100px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 36V8" stroke="currentColor" stroke-width="2.5"/><path d="M8 14l12-6 12 6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 26c4-9 11-13 15-13s11 4 15 13" fill="none" stroke="#ff4a1c" stroke-width="2.5"/><circle cx="20" cy="8" r="2.6" fill="#ff4a1c"/></svg>
+    <div><h1>Antennensimulator</h1><p>NEC-2 direkt im Browser: Drahtantennen rechnen, ohne Installation</p></div>
+  </div>
+  <nav class="tb" aria-label="Datei">
+    <button class="btn" id="bUndo" title="Rückgängig (Strg+Z)">↶ Zurück</button>
+    <button class="btn" id="bRedo" title="Wiederholen (Strg+Y)">↷</button>
+    <button class="btn" id="bOpen">Öffnen / Import</button>
+    <button class="btn" id="bSave">Speichern / Export</button>
+    <button class="btn" id="bShare">Link teilen</button>
+    <button class="btn" id="bHelp">Hilfe</button>
+  </nav>
+</header>
+
+<div class="app">
+<section class="side" aria-label="Modell">
+  <div class="tabs" role="tablist" data-group="side">
+    <button class="tab" role="tab" data-p="pAnt" aria-selected="true">Antenne</button>
+    <button class="tab" role="tab" data-p="pWires">Drähte</button>
+    <button class="tab" role="tab" data-p="pFeed">Speisung</button>
+    <button class="tab" role="tab" data-p="pEnv">Frequenz &amp; Boden</button>
+  </div>
+
+  <div class="pane on" id="pAnt">
+    <div class="tpl" id="tplList"></div>
+    <div id="tplBody"></div>
+    <div class="box">
+      <h3>Meine Modelle</h3>
+      <p class="note">Werden nur in diesem Browser gespeichert.</p>
+      <div class="row"><input type="text" id="mName" placeholder="Name des Modells" style="flex:1 1 160px"><button class="btn sm" id="bStore">Speichern</button></div>
+      <div class="row" style="margin-top:6px"><select id="mList" style="flex:1 1 160px"></select><button class="btn sm" id="bLoadM">Laden</button><button class="btn sm" id="bDelM">Löschen</button></div>
+    </div>
+  </div>
+
+  <div class="pane" id="pWires">
+    <div class="banner" id="wireBanner"></div>
+    <p class="note">Koordinaten in Metern, z = Höhe. Seg leer = automatisch. Draht-Nr. = NEC-Tag.</p>
+    <div class="scroll"><table class="ed" id="wTab"></table></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn sm" id="bAddW">+ Draht</button>
+      <button class="btn sm" id="bAddWc">+ Draht ab letztem Ende</button>
+      <button class="btn sm" id="bMove">Verschieben…</button>
+      <button class="btn sm" id="bClrW">Alle löschen</button>
+    </div>
+    <label class="f" style="margin-top:12px"><span>Segmentierung<br><small>Segmente pro Wellenlänge bei höchster Frequenz</small></span>
+      <select id="segDens"><option value="20">grob (20/λ)</option><option value="40">normal (40/λ)</option><option value="80">fein (80/λ)</option><option value="160">sehr fein (160/λ)</option></select></label>
+    <p class="note" id="segInfo"></p>
+    <div id="moveBox" class="box" hidden>
+      <h3>Alle Drähte verschieben</h3>
+      <div class="row"><label>dx <input type="number" id="mvx" value="0" step="0.1" style="width:80px"></label><label>dy <input type="number" id="mvy" value="0" step="0.1" style="width:80px"></label><label>dz <input type="number" id="mvz" value="0" step="0.1" style="width:80px"></label><button class="btn sm" id="bMoveGo">Anwenden</button></div>
+    </div>
+  </div>
+
+  <div class="pane" id="pFeed">
+    <div class="banner" id="feedBanner"></div>
+    <h3>Quellen</h3>
+    <p class="note">Spannungsquelle auf dem Segment an Position % entlang des Drahts (0 = Anfang, 50 = Mitte). Mehrere Quellen mit Phase für Phased Arrays.</p>
+    <div class="scroll"><table class="ed" id="sTab"></table></div>
+    <button class="btn sm" id="bAddS" style="margin-top:6px">+ Quelle</button>
+    <h3 style="margin-top:16px">Lasten (Spulen, Kondensatoren, Traps)</h3>
+    <p class="note">Serie: R, L, C in Reihe (C = 0 heißt kein Kondensator). Parallel: Trap/Sperrkreis. Fest: R + jX.</p>
+    <div class="scroll"><table class="ed" id="lTab"></table></div>
+    <button class="btn sm" id="bAddL" style="margin-top:6px">+ Last</button>
+    <h3 style="margin-top:16px">Leitungen</h3>
+    <p class="note">Verlustfreie Leitung zwischen zwei Segmenten, z. B. Phasenleitung oder Stichleitung. Länge 0 = Abstand der Segmente.</p>
+    <div class="scroll"><table class="ed" id="tTab"></table></div>
+    <button class="btn sm" id="bAddT" style="margin-top:6px">+ Leitung</button>
+  </div>
+
+  <div class="pane" id="pEnv">
+    <h3>Frequenz</h3>
+    <label class="f"><span>Band</span><select id="band"></select></label>
+    <label class="f"><span>Rechenfrequenz <small>MHz</small></span><input type="number" id="freq" step="0.001" min="0.1"></label>
+    <label class="f"><span>Sweep von <small>MHz</small></span><input type="number" id="swA" step="0.001"></label>
+    <label class="f"><span>Sweep bis <small>MHz</small></span><input type="number" id="swB" step="0.001"></label>
+    <label class="f"><span>Sweep-Punkte</span><input type="number" id="swN" min="2" max="201" step="1"></label>
+    <label class="f"><span>Bezugsimpedanz Z₀ <small>Ω, für SWR</small></span><input type="number" id="z0" min="1" step="1" list="z0l"></label>
+    <datalist id="z0l"><option value="50"><option value="75"><option value="112.5"><option value="200"><option value="300"><option value="450"><option value="600"><option value="2450"></datalist>
+    <h3 style="margin-top:18px">Umgebung</h3>
+    <div id="gndRadios" class="row" style="flex-direction:column;align-items:flex-start;gap:4px">
+      <label class="chk"><input type="radio" name="gnd" value="free"> Freiraum</label>
+      <label class="chk"><input type="radio" name="gnd" value="perfect"> Idealer Boden (verlustfrei)</label>
+      <label class="chk"><input type="radio" name="gnd" value="real"> Realer Boden</label>
+    </div>
+    <div id="soilBox">
+      <label class="f"><span>Bodenart</span><select id="soil"></select></label>
+      <label class="f"><span>Dielektrizitätszahl εr</span><input type="number" id="eps" step="0.5" min="1"></label>
+      <label class="f"><span>Leitfähigkeit σ <small>S/m</small></span><input type="number" id="sig" step="0.0001" min="0"></label>
+      <label class="chk"><input type="checkbox" id="fastG"> Schnelle Näherung (Reflexionskoeffizient statt Sommerfeld-Norton)</label>
+      <p class="note">Sommerfeld-Norton ist genauer, besonders für Drähte nahe am Boden. Die Näherung taugt für Antennen ab etwa 0,2 λ Höhe.</p>
+    </div>
+  </div>
+
+  <div class="runbar">
+    <button class="btn pri" id="bRun">Rechnen</button>
+    <button class="btn" id="bSweep">Sweep</button>
+    <button class="btn" id="bStop" hidden>Abbrechen</button>
+    <label class="chk"><input type="checkbox" id="auto" checked> automatisch</label>
+    <span class="st" id="status">Lade Rechenkern…</span>
+  </div>
+</section>
+
+<section class="main" aria-label="Ergebnisse">
+  <div class="kpis" id="kpis"></div>
+  <div class="tabs views" role="tablist" data-group="main">
+    <button class="tab" role="tab" data-p="vGeo" aria-selected="true">Geometrie</button>
+    <button class="tab" role="tab" data-p="vPat">Richtdiagramm</button>
+    <button class="tab" role="tab" data-p="v3d">3D-Diagramm</button>
+    <button class="tab" role="tab" data-p="vSwr">SWR &amp; Impedanz</button>
+    <button class="tab" role="tab" data-p="vMatch">Anpassung</button>
+    <button class="tab" role="tab" data-p="vOut">NEC</button>
+  </div>
+  <div class="vp on" id="vGeo">
+    <div class="fig" id="figGeo"><canvas id="cGeo"></canvas><div class="lg" id="lgGeo"></div></div>
+    <div class="legend"><span>Ziehen: drehen · Mausrad/zwei Finger: zoomen · Doppelklick: zurücksetzen</span><span><b style="color:var(--acc)">●</b> Quelle</span><span>■ Last</span><span>Farbe: Stromstärke (nach dem Rechnen)</span>
+      <label class="chk"><input type="checkbox" id="showSeg"> Segmente zeigen</label></div>
+  </div>
+  <div class="vp" id="vPat">
+    <div class="duo">
+      <div class="fig"><canvas id="cEl"></canvas><div class="lg" id="lgEl"></div></div>
+      <div class="fig"><canvas id="cAz"></canvas><div class="lg" id="lgAz"></div></div>
+    </div>
+    <div class="legend">
+      <span><i style="border-color:var(--acc)"></i>gesamt</span><span><i style="border-color:var(--c2);border-top-style:dashed"></i>vertikal</span><span><i style="border-color:var(--c3);border-top-style:dotted"></i>horizontal</span><span><i style="border-color:var(--mute);border-top-style:dashed"></i>Referenz</span>
+      <label class="chk"><input type="checkbox" id="showPol"> Polarisation zeigen</label>
+      <label class="f" style="grid-template-columns:auto 130px;margin:0"><span>Azimut-Schnitt bei Elevation</span><select id="azEl"><option value="max">Max.-Winkel</option></select></label>
+      <button class="btn sm" id="bRef">Als Referenz merken</button><button class="btn sm" id="bRefClr">Referenz löschen</button>
+    </div>
+    <p class="note">Maßstab: ARRL-Logarithmisch (−3 / −6 / −10 / −20 / −30 dB). Gewinn in dBi, über realem Boden inklusive Bodenverlusten. Azimut 0° = +x-Richtung, gegen den Uhrzeigersinn.</p>
+  </div>
+  <div class="vp" id="v3d">
+    <div class="fig" id="fig3d"><canvas id="c3d"></canvas><div class="lg" id="lg3d"></div></div>
+    <p class="note">Ziehen zum Drehen. Radius = Gewinn auf 30 dB Dynamik, Farbe = Gewinn.</p>
+  </div>
+  <div class="vp" id="vSwr">
+    <div class="duo">
+      <div class="fig"><canvas id="cSwr"></canvas><div class="lg" id="lgSwr"></div></div>
+      <div class="fig"><canvas id="cRX"></canvas><div class="lg">Impedanz <b style="color:var(--c2)">R</b> und <b style="color:var(--c3)">X</b> in Ω</div></div>
+    </div>
+    <div class="duo">
+      <div class="fig"><canvas id="cSmith"></canvas><div class="lg" id="lgSmith"></div></div>
+      <div class="scroll" style="max-height:380px"><table class="res" id="swTab"></table></div>
+    </div>
+  </div>
+  <div class="vp" id="vMatch"><div id="matchBody"></div></div>
+  <div class="vp" id="vOut">
+    <div class="row"><button class="btn sm" id="bCopyDeck">Eingabe kopieren</button><button class="btn sm" id="bCopyOut">Ausgabe kopieren</button></div>
+    <h3>NEC-Eingabe</h3><pre id="deckTxt"></pre>
+    <h3>NEC-Ausgabe</h3><pre id="outTxt">Noch nicht gerechnet.</pre>
+  </div>
+</section>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="dlg" id="dlg"></div></div>
+
+<script type="application/octet-stream" id="wasm">__WASM_B64__</script>
+<script type="text/plain" id="wk">__WORKER_JS__</script>
+<script>__APP_JS__</script>
+</body>
+</html>

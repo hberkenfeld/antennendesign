@@ -1,0 +1,119 @@
+diff --git a/main.c b/main.c
+index 5e0900b..da77b17 100644
+--- a/main.c
++++ b/main.c
+@@ -31,7 +31,9 @@
+ #include "shared.h"
+ 
+ /* signal handler */
++#ifndef __wasi__
+ static void sig_handler( int signal );
++#endif
+ 
+ /*-------------------------------------------------------------------*/
+ 
+@@ -79,9 +81,14 @@ int main( int argc, char **argv )
+   /* getopt() variables */
+   int option;
+ 
++#ifdef __wasi__
++  (void)argc; (void)argv;
++  input_fp = stdin; output_fp = stdout;
++#else
++  struct sigaction sa_new, sa_old;
+   /*** signal handler related code ***/
+   /* new and old actions for sigaction() */
+-  struct sigaction sa_new, sa_old;
++  
+ 
+ 
+   /* initialize new actions */
+@@ -170,6 +177,7 @@ int main( int argc, char **argv )
+ 	exit(-1);
+   }
+ 
++#endif
+   /*** here we had code to read interactively input/output ***/
+   /*** file names. this is done non-interactively above.   ***/
+ 
+@@ -894,6 +902,9 @@ int main( int argc, char **argv )
+ 		  plot.iplp3= itmp3;
+ 		  plot.iplp4= itmp4;
+ 
++#ifdef __wasi__
++		  if( plot_fp == NULL ) plot_fp = stderr;
++#else
+ 		  if( plot_fp == NULL )
+ 		  {
+ 			char plotfile[81];
+@@ -913,6 +924,7 @@ int main( int argc, char **argv )
+ 			}
+ 		  }
+ 
++		  #endif
+ 		  continue; /* continue card input loop */
+ 
+ 		case 19: /* "wg" card, not supported */
+@@ -1978,6 +1990,7 @@ void prnt( int in1, int in2, int in3, double fl1, double fl2,
+ 
+ /*-----------------------------------------------------------------------*/
+ 
++#ifndef __wasi__
+ static void sig_handler( int signal )
+ {
+   fprintf( stderr, "\n" );
+@@ -2009,3 +2022,5 @@ static void sig_handler( int signal )
+ 
+ /*------------------------------------------------------------------------*/
+ 
++
++#endif
+diff --git a/misc.c b/misc.c
+index 0b7ef68..9ab6da8 100644
+--- a/misc.c
++++ b/misc.c
+@@ -75,6 +75,12 @@ void abort_on_error( int why )
+ /*------------------------------------------------------------------------*/
+ 
+ /* Returns process time (user+system) BUT in _msec_ */
++#ifdef __wasi__
++void secnds( double *x)
++{
++  *x = (double)clock()/(double)CLOCKS_PER_SEC;
++}
++#else
+ void secnds( double *x)
+ {
+   struct tms buffer;
+@@ -86,6 +92,7 @@ void secnds( double *x)
+ 
+   return;
+ }
++#endif
+ 
+ /*------------------------------------------------------------------------*/
+ 
+diff --git a/nec2c.h b/nec2c.h
+index 5354032..316701d 100644
+--- a/nec2c.h
++++ b/nec2c.h
+@@ -3,7 +3,9 @@
+ 
+ #include <complex.h>
+ #include <stdio.h>
++#ifndef __wasi__
+ #include <signal.h>
++#endif
+ #include <math.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+@@ -12,7 +14,9 @@
+ #include <errno.h>
+ #include <time.h>
+ #include <sys/types.h>
++#ifndef __wasi__
+ #include <sys/times.h>
++#endif
+ 
+ #ifndef	TRUE
+ #define	TRUE	1
