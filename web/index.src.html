@@ -17,6 +17,7 @@
 --bg:light-dark(#ffffff,#100d0c);--panel:light-dark(#f5f3f1,#1a1614);--ink:light-dark(#121010,#f1ede9);
 --mute:light-dark(#6a635d,#a59e97);--line:light-dark(#e3dfdb,#2d2724);--acc:light-dark(#ff4a1c,#ff6a40);
 --acc-ink:#fff;--c2:light-dark(#1d5fd6,#78a6ff);--c3:light-dark(#0b8a86,#3cc9c3);--grid:light-dark(#ece8e4,#262120);
+--c4:light-dark(#7b3fd0,#b48cff);--c5:light-dark(#9a6b00,#f0c040);
 --ok:light-dark(#0b7a43,#4fd18b);--warn:light-dark(#a35a00,#ffb44d);--err:light-dark(#c4210b,#ff7a5c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -211,6 +212,25 @@ table.res th:first-child,table.res td:first-child{text-align:left}
       <label class="chk"><input type="checkbox" id="fastG"> Schnelle Näherung (Reflexionskoeffizient statt Sommerfeld-Norton)</label>
       <p class="note">Sommerfeld-Norton ist genauer, besonders für Drähte nahe am Boden. Die Näherung taugt für Antennen ab etwa 0,2 λ Höhe.</p>
     </div>
+    <h3 style="margin-top:18px">Mast &amp; Haus</h3>
+    <p class="note">Antenne auf den Mast setzen und das Haus als Größenvergleich daneben stellen (Ansicht „Geometrie“). Das Haus wird nur gezeichnet, nicht gerechnet: NEC-2 kann kein Mauerwerk abbilden. Den Mast kann NEC als geerdetes Stahlrohr mitrechnen.</p>
+    <label class="f"><span>Montagehöhe <small>m, Mastspitze</small></span><input type="number" id="mountH" step="0.1" min="0"></label>
+    <div class="row" style="margin-bottom:6px"><button class="btn sm" id="bMount">Antenne auf diese Höhe setzen</button></div>
+    <label class="chk"><input type="checkbox" data-sc="mast"> Mast zeigen</label>
+    <div id="mastBox">
+      <label class="f"><span>Mast unter</span><select data-sc="mpos"><option value="c">Mitte der Antenne</option><option value="f">Speisepunkt</option></select></label>
+      <label class="f"><span>Mastdurchmesser <small>mm</small></span><input type="number" data-sc="md" min="5" max="400" step="1"></label>
+      <label class="chk"><input type="checkbox" data-sc="msim"> Mast mitrechnen (Stahlrohr, geerdet)</label>
+    </div>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" data-sc="house"> Haus zeigen</label>
+    <div id="houseBox">
+      <label class="f"><span>Abstand Haus–Mast <small>m, Hausmitte</small></span><input type="number" data-sc="hdist" min="0" step="0.5"></label>
+      <label class="f"><span>Richtung <small>° Azimut</small></span><input type="number" data-sc="haz" step="5"></label>
+      <label class="f"><span>Breite <small>m, entlang First</small></span><input type="number" data-sc="hw" min="1" step="0.5"></label>
+      <label class="f"><span>Tiefe <small>m</small></span><input type="number" data-sc="hd" min="1" step="0.5"></label>
+      <label class="f"><span>Traufhöhe <small>m</small></span><input type="number" data-sc="hh" min="1" step="0.5"></label>
+      <label class="f"><span>Dachhöhe <small>m über Traufe</small></span><input type="number" data-sc="hr" min="0" step="0.5"></label>
+    </div>
   </div>
 
   <div class="runbar">
@@ -230,6 +250,8 @@ table.res th:first-child,table.res td:first-child{text-align:left}
     <button class="tab" role="tab" data-p="v3d">3D-Diagramm</button>
     <button class="tab" role="tab" data-p="vSwr">SWR &amp; Impedanz</button>
     <button class="tab" role="tab" data-p="vMatch">Anpassung</button>
+    <button class="tab" role="tab" data-p="vRange">Reichweite</button>
+    <button class="tab" role="tab" data-p="vCmp">Vergleich</button>
     <button class="tab" role="tab" data-p="vOut">NEC</button>
   </div>
   <div class="vp on" id="vGeo">
@@ -265,6 +287,31 @@ table.res th:first-child,table.res td:first-child{text-align:left}
     </div>
   </div>
   <div class="vp" id="vMatch"><div id="matchBody"></div></div>
+  <div class="vp" id="vRange">
+    <div class="duo">
+      <div class="fig"><canvas id="cMap"></canvas><div class="lg" id="lgMap"></div></div>
+      <div class="fig"><canvas id="cDist"></canvas><div class="lg" id="lgDist"></div></div>
+    </div>
+    <div class="legend">
+      <label class="f" style="grid-template-columns:auto 200px;margin:0"><span>Reflexionsschicht</span><select id="rgLayer"><option value="110">E-Schicht (110 km)</option><option value="250">F2-Schicht, tief (250 km)</option><option value="300" selected>F2-Schicht (300 km)</option><option value="400">F2-Schicht, hoch (400 km)</option></select></label>
+      <label class="f" style="grid-template-columns:auto 70px;margin:0"><span>Sprünge</span><select id="rgHops"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+      <span id="rgScale"></span>
+    </div>
+    <p class="note">Jeder Abstrahlwinkel landet nach einer Reflexion an der gewählten Schicht in einer bestimmten Entfernung (Spiegelmodell, Erdradius 6371 km). Die Karte zeigt, wohin die Antenne ihre Energie schickt: Mitte = eigener Standort, oben = Azimut 0° (+x), gegen den Uhrzeigersinn. Ob eine Verbindung zustande kommt, hängt außerdem von MUF, Dämpfung und Tageszeit ab.</p>
+  </div>
+  <div class="vp" id="vCmp">
+    <div class="row"><button class="btn pri" id="bCmpAdd">Aktuelles Modell hinzufügen</button><button class="btn sm" id="bCmpClr">Alle entfernen</button><span class="note" id="cmpNote">Bis zu 5 Antennen nebeneinander: Modell einstellen, hinzufügen, nächstes Modell einstellen, hinzufügen.</span></div>
+    <div class="scroll"><table class="res" id="cmpTab"></table></div>
+    <div class="duo">
+      <div class="fig"><canvas id="cEl2"></canvas><div class="lg" id="lgEl2"></div></div>
+      <div class="fig"><canvas id="cAz2"></canvas><div class="lg" id="lgAz2"></div></div>
+    </div>
+    <div class="duo">
+      <div class="fig"><canvas id="cSwr2"></canvas><div class="lg" id="lgSwr2"></div></div>
+      <div class="fig"><canvas id="cDist2"></canvas><div class="lg" id="lgDist2"></div></div>
+    </div>
+    <p class="note">Alle Diagramme in absoluten dBi auf gemeinsamer Skala. Elevation jeweils in der Hauptstrahlrichtung des Modells, Azimut beim jeweils besten Abstrahlwinkel. Die Vergleichsliste bleibt in diesem Browser gespeichert.</p>
+  </div>
   <div class="vp" id="vOut">
     <div class="row"><button class="btn sm" id="bCopyDeck">Eingabe kopieren</button><button class="btn sm" id="bCopyOut">Ausgabe kopieren</button></div>
     <h3>NEC-Eingabe</h3><pre id="deckTxt"></pre>

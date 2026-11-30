@@ -47,6 +47,8 @@ function radials(out, n, R, slope, b, d, m, x0 = 0, y0 = 0) {
     out.push(W(x0, y0, b, x0 + R * Math.cos(s) * Math.cos(a), y0 + R * Math.cos(s) * Math.sin(a), b - R * Math.sin(s), d, m));
   }
 }
+// Hexbeam: Strahlerhälfte D = R + a, Reflektorhälfte Rf/2 = 1,5 R + b, Endabstand g = R − a − b  →  R = (D + Rf/2 + g) / 3,5
+const hexRadius = p => (p.D + p.Rf / 2 + p.g) / 3.5;
 const YL = [0.5, 0.48, 0.445, 0.44, 0.436, 0.432, 0.428, 0.424], YS = [0, 0.17, 0.15, 0.2, 0.22, 0.24, 0.25, 0.26];
 
 const TPL = {
@@ -156,6 +158,38 @@ const TPL = {
         W(p.D, -a, h, 0, -a, h, p.d, p.m), W(0, -a, h, 0, a, h, p.d, p.m), W(0, a, h, p.D, a, h, p.d, p.m)], sources: [S(2, 50)] };
     }
   },
+  hexbeam: {
+    n: 'Hex-Beam (G3TXQ)', icon: 'M22 13L35 6l0 7M22 13L35 20l0-7M9 6l-7 7 7 7',
+    desc: 'Breitband-Hexbeam nach G3TXQ, Draufsicht wie ein Sechseck: Strahler M-förmig (mittig gespeist, über die vorderen Spreizer), Reflektor U-förmig um die hinteren Spreizer. Zwischen Strahler- und Reflektorenden sitzt seitlich der Endabstand. Der Spreizerradius ergibt sich aus den drei Drahtmaßen. Strahlrichtung +x. Startwerte nach dem 20-m-Referenzmodell von G3TXQ für blanken Draht (Strahler 2 × 5,56 m, Reflektor 10,52 m, Endabstand 0,61 m), skaliert auf die Frequenz. Isolierter Draht wird kürzer (K4KIO: 2 × 5,42 m / 10,24 m). Der Reflektor bestimmt vor allem die Abstimmung, der Strahler die Impedanz.',
+    tune: 'D', z0: 50,
+    info: p => { const R = hexRadius(p); return `Spreizerradius ${fmt(R, 2)} m, Drehradius/Durchmesser ${fmt(2 * R, 2)} m.`; },
+    def: l => ({ D: rnd(0.2630 * l, 0.001), Rf: rnd(0.4972 * l, 0.001), g: rnd(0.0288 * l, 0.001), h: rnd(Math.min(0.7 * l, 12), 0.5), d: 1.6, m: 'cu' }),
+    params: () => [P('D', 'Strahler, je Hälfte', 'm', 0.1, 60, 0.001), P('Rf', 'Reflektor, gesamt', 'm', 0.2, 120, 0.001),
+      P('g', 'Endabstand', 'm', 0.005, 5, 0.001), P('h', 'Höhe', 'm', 0.2, 150, 0.1), P('d', 'Drahtdurchmesser', 'mm', 0.2, 20, 0.1), MAT()],
+    build(p, c) {
+      const R = hexRadius(p), h = p.h, d = p.d, m = p.m, s = Math.min(c.seg, R * 0.1);
+      const V = a => [R * Math.cos(a * D2R), R * Math.sin(a * D2R)];
+      const along = (pts, len) => { // Polyline ab pts[0] bis Länge len
+        const out = [pts[0]]; let rest = len;
+        for (let i = 1; i < pts.length && rest > 1e-9; i++) {
+          const a = out.at(-1), b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L >= rest || i === pts.length - 1) { const t = Math.min(1, rest / L); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); rest = 0; }
+          else { out.push(b); rest -= L; }
+        }
+        return out;
+      };
+      const w = [], line = pts => { for (let i = 1; i < pts.length; i++) w.push(W(pts[i - 1][0], pts[i - 1][1], h, pts[i][0], pts[i][1], h, d, m)); };
+      const sgn = k => pts => pts.map(q => [q[0], k * q[1]]);
+      const half = along([[0, s / 2], V(30), V(90)], Math.max(p.D - s / 2, 0.01));
+      line(sgn(-1)(half).reverse());            // linke Strahlerhälfte (y < 0), endet am Speisepunkt
+      w.push(W(0, -s / 2, h, 0, s / 2, h, d, m)); // Speisesegment
+      const feed = w.length;
+      line(half);
+      const rh = along([[-R * Math.cos(30 * D2R), 0], V(150), V(90), V(30)], p.Rf / 2);
+      line(sgn(-1)(rh).reverse().concat(rh.slice(1)));
+      return { wires: w, sources: [S(feed, 50)] };
+    }
+  },
   loop: {
     n: 'Ganzwellen-Loop', icon: 'M12 4h20v18H12z',
     desc: 'Quad- oder Delta-Loop mit etwa 1 λ Umfang, senkrecht oder waagerecht. Speisung unten Mitte ergibt horizontale, seitlich vertikale Polarisation.',
@@ -200,8 +234,9 @@ const TPL = {
 /* ================= Modell ================= */
 function newModel() {
   return { v: 1, name: '', template: 'dipole', params: null, from: '', f: 14.175, sw: { a: 14.0, b: 14.35, n: 21 }, z0: 50, dens: 40,
-    gnd: { t: 'real', soil: 'avg', e: 13, s: 0.005, fast: false }, wires: [], sources: [], loads: [], tls: [] };
+    gnd: { t: 'real', soil: 'avg', e: 13, s: 0.005, fast: false }, wires: [], sources: [], loads: [], tls: [], scene: newScene() };
 }
+function newScene() { return { mast: true, mpos: 'c', md: 50, msim: false, house: false, hdist: 12, haz: 180, hw: 10, hd: 9, hh: 6, hr: 3.5 }; }
 let M = newModel();
 const fmax = m => Math.max(m.f, m.sw.b || m.f);
 const ctxOf = m => ({ lam: C0 / m.f, seg: C0 / fmax(m) / m.dens });
@@ -219,6 +254,51 @@ function setTemplate(id) {
 function detach() { if (M.template !== 'free') { M.from = TPL[M.template].n; M.template = 'free'; } }
 
 const wlen = w => Math.hypot(w.x2 - w.x1, w.y2 - w.y1, w.z2 - w.z1);
+
+/* ================= Szene: Mast und Haus ================= */
+// Montagepunkt: Achse durch die Mitte (oder den Speisepunkt), Höhe = tiefster Drahtpunkt auf dieser Achse
+function mountPoint(m) {
+  if (!m.wires.length) return null;
+  const sc = m.scene || newScene();
+  let mn = [1e9, 1e9], mx = [-1e9, -1e9], zmax = 0;
+  m.wires.forEach(w => { [[w.x1, w.y1], [w.x2, w.y2]].forEach(p => p.forEach((v, i) => { mn[i] = Math.min(mn[i], v); mx[i] = Math.max(mx[i], v); })); zmax = Math.max(zmax, w.z1, w.z2); });
+  let ax = (mn[0] + mx[0]) / 2, ay = (mn[1] + mx[1]) / 2;
+  const s0 = m.sources[0], fw = s0 && m.wires[s0.w - 1];
+  if (sc.mpos === 'f' && fw) { const t = clamp(s0.pos, 0, 100) / 100; ax = fw.x1 + (fw.x2 - fw.x1) * t; ay = fw.y1 + (fw.y2 - fw.y1) * t; }
+  const tol = Math.max(0.05, 0.02 * Math.max(mx[0] - mn[0], mx[1] - mn[1], zmax));
+  const cand = m.wires.map(w => {
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1, L2 = dx * dx + dy * dy;
+    const t = L2 < 1e-12 ? 0 : clamp(((ax - w.x1) * dx + (ay - w.y1) * dy) / L2, 0, 1);
+    const x = w.x1 + dx * t, y = w.y1 + dy * t;
+    // senkrechter Draht: unteres Ende zählt
+    return { x, y, z: L2 < 1e-12 ? Math.min(w.z1, w.z2) : w.z1 + (w.z2 - w.z1) * t, d: Math.hypot(x - ax, y - ay) };
+  });
+  const on = cand.filter(c => c.d < tol);
+  if (on.length) return { x: ax, y: ay, z: Math.min(...on.map(c => c.z)) };
+  // nichts direkt auf der Achse (z. B. Yagi-Boom): Höhe des nächstgelegenen Drahts, Mast bleibt in der Mitte
+  const c = cand.reduce((a, b) => b.d < a.d ? b : a);
+  return { x: ax, y: ay, z: c.z };
+}
+function mastWire(m) {
+  const sc = m.scene; if (!sc || !sc.mast || m.gnd.t === 'free') return null;
+  const mp = mountPoint(m); if (!mp) return null;
+  const top = mp.z - Math.max(0.1, (sc.md || 50) / 1000 * 3);
+  if (top < 0.5) return null;
+  return W(mp.x, mp.y, 0, mp.x, mp.y, top, sc.md || 50, 'st');
+}
+// Drähte, die NEC rechnet: Antenne plus leitender Mast (falls eingeschaltet)
+function allWires(m) { const mw = m.scene?.msim ? mastWire(m) : null; return mw ? [...m.wires, mw] : m.wires; }
+function setMountHeight(H) {
+  const mp = mountPoint(M); if (!mp || !(H >= 0)) return;
+  const dz = H - mp.z; if (Math.abs(dz) < 1e-6) return;
+  const T = TPL[M.template];
+  if (M.template !== 'free' && T?.params) {
+    const keys = T.params(M.params).map(q => q.k), k = ['h', 'b', 'h1'].find(q => keys.includes(q));
+    if (k) { M.params[k] = rnd(Math.max(0, M.params[k] + dz), 0.01); if (k === 'h1' && keys.includes('h2')) M.params.h2 = rnd(Math.max(0.2, M.params.h2 + dz), 0.01); commit(); return; }
+    detach();
+  }
+  M.wires.forEach(w => { w.z1 += dz; w.z2 += dz; }); commit();
+}
 function segsOf(w, segLen) {
   if (w.n > 0) return Math.round(w.n);
   const L = wlen(w); if (L <= segLen * 1.05) return 1;
@@ -226,7 +306,7 @@ function segsOf(w, segLen) {
 }
 function segPlan(m) {
   const sl = C0 / fmax(m) / m.dens; let start = 0;
-  return m.wires.map((w, i) => { const n = segsOf(w, sl); const r = { tag: i + 1, n, start }; start += n; return r; });
+  return allWires(m).map((w, i) => { const n = segsOf(w, sl); const r = { tag: i + 1, n, start }; start += n; return r; });
 }
 const segIdx = (n, pos) => clamp(Math.floor(clamp(pos, 0, 100) / 100 * n) + 1, 1, n);
 
@@ -236,7 +316,7 @@ function validate(m) {
   if (!m.wires.length) E.push('Keine Drähte vorhanden.');
   if (!m.sources.length) E.push('Keine Quelle definiert.');
   const g = m.gnd.t !== 'free';
-  m.wires.forEach((w, i) => {
+  allWires(m).forEach((w, i) => {
     const L = wlen(w), n = plan[i].n, r = w.d / 2000;
     if (!(L > 1e-5)) { E.push(`Draht ${i + 1} hat die Länge 0.`); return; }
     if (!(w.d > 0)) E.push(`Draht ${i + 1}: Durchmesser fehlt.`);
@@ -262,10 +342,12 @@ function buildDeck(m, mode) {
   const plan = segPlan(m), L = [];
   L.push('CM ' + (m.name || TPL[m.template]?.n || 'Antenne').replace(/\s+/g, ' '));
   L.push('CM erzeugt mit Antennensimulator (nec2c/WebAssembly)', 'CE');
-  m.wires.forEach((w, i) => L.push(['GW', i + 1, plan[i].n, w.x1, w.y1, w.z1, w.x2, w.y2, w.z2, w.d / 2000].map((v, j) => j < 3 ? v : fx(v)).join(' ')));
+  const aw = allWires(m);
+  if (aw.length > m.wires.length) L.splice(1, 0, `CM Draht ${aw.length}: Mast (Stahlrohr, geerdet)`);
+  aw.forEach((w, i) => L.push(['GW', i + 1, plan[i].n, w.x1, w.y1, w.z1, w.x2, w.y2, w.z2, w.d / 2000].map((v, j) => j < 3 ? v : fx(v)).join(' ')));
   const g = m.gnd.t;
   L.push('GE ' + (g === 'free' ? 0 : 1));
-  m.wires.forEach((w, i) => { const s = MATS[w.m]?.[1]; if (s) L.push(`LD 5 ${i + 1} 0 0 ${s}`); });
+  aw.forEach((w, i) => { const s = MATS[w.m]?.[1]; if (s) L.push(`LD 5 ${i + 1} 0 0 ${s}`); });
   m.loads.forEach(l => {
     const p = plan[l.w - 1], s = segIdx(p.n, l.pos);
     if (l.t === 'fix') L.push(`LD 4 ${p.tag} ${s} ${s} ${fx(l.R || 0)} ${fx(l.X || 0)}`);
@@ -432,8 +514,8 @@ function undo(d) {
 /* ================= Rechnen ================= */
 const R = { full: null, sweep: null, key: '', swKey: '' };
 let tmr = 0, running = false, pending = false, pendSweep = false;
-const keyOf = m => JSON.stringify([m.wires, m.sources, m.loads, m.tls, m.gnd, m.f, m.dens]);
-const swKeyOf = m => JSON.stringify([m.wires, m.sources, m.loads, m.tls, m.gnd, m.sw, m.dens]);
+const keyOf = m => JSON.stringify([allWires(m), m.sources, m.loads, m.tls, m.gnd, m.f, m.dens]);
+const swKeyOf = m => JSON.stringify([allWires(m), m.sources, m.loads, m.tls, m.gnd, m.sw, m.dens]);
 function schedule() { if (!$('#auto').checked) return; clearTimeout(tmr); tmr = setTimeout(() => runAll(true), 380); }
 function status(t, cls) { const e = $('#status'); e.textContent = t; e.style.color = cls ? `var(--${cls})` : ''; }
 function showMsgs(v) {
@@ -519,6 +601,7 @@ function renderTplBody() {
   }
   b.innerHTML = `<h2 style="font-size:26px">${esc(T.n)}</h2><p class="desc">${esc(T.desc)}</p>
     ${T.params(M.params).map(q => paramRow(q, M.params[q.k])).join('')}
+    ${T.info ? `<p class="note" id="tplInfo">${T.info(M.params)}</p>` : ''}
     <div class="row" style="margin-top:10px">
       ${T.tune ? `<button class="btn sm" id="bTune" title="Variiert „${esc(T.params(M.params).find(q => q.k === T.tune).n)}“, bis X = 0 bei der Rechenfrequenz">Auf Resonanz trimmen</button>` : ''}
       <button class="btn sm" id="bRescale" title="Alle Maße für die aktuelle Rechenfrequenz neu vorschlagen">Startwerte für ${fmt(M.f, 3)} MHz</button>
@@ -534,7 +617,7 @@ $('#tplBody').addEventListener('input', e => {
   M.params[k] = v;
   const structural = q.type === 'sel' || k === 'n';
   if (!q.type) $$(`#tplBody [data-pk="${k}"]`).forEach(i => { if (i !== e.target) i.value = v; });
-  if (structural) commit(); else { applyTemplate(M); if (q.u === 'm') updHint(k, v); quickRefresh(); }
+  if (structural) commit(); else { applyTemplate(M); if (q.u === 'm') updHint(k, v); const ti = $('#tplInfo'); if (ti) ti.textContent = TPL[M.template].info(M.params); quickRefresh(); }
 });
 $('#tplBody').addEventListener('change', e => { if (e.target.dataset.pk) commit({ keepTpl: true }); });
 $('#tplBody').addEventListener('click', e => {
@@ -630,7 +713,18 @@ function renderEnv() {
   $('#soilBox').hidden = M.gnd.t !== 'real';
   $('#soil').value = M.gnd.soil; $('#eps').value = M.gnd.e; $('#sig').value = M.gnd.s; $('#fastG').checked = !!M.gnd.fast;
   $('#segDens').value = M.dens;
+  const sc = M.scene;
+  $$('[data-sc]').forEach(e => { const v = sc[e.dataset.sc]; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; });
+  $('#mastBox').hidden = !sc.mast; $('#houseBox').hidden = !sc.house;
+  const mp = mountPoint(M); if (document.activeElement !== $('#mountH')) $('#mountH').value = mp ? +mp.z.toFixed(2) : '';
 }
+$('#pEnv').addEventListener('change', e => {
+  const k = e.target.dataset.sc; if (!k) return;
+  M.scene[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.tagName === 'SELECT' ? e.target.value : num(e.target.value);
+  if (k === 'md') M.scene.md = clamp(M.scene.md, 5, 400);
+  commit();
+});
+$('#bMount').onclick = () => setMountHeight(num($('#mountH').value));
 $('#band').onchange = e => { const b = BANDS[+e.target.value]; if (!b) return; M.f = b[3]; M.sw = { a: b[1], b: b[2], n: M.sw.n }; commit(); if (M.template !== 'free') status(`Tipp: „Startwerte für ${fmt(M.f, 3)} MHz“ passt die Maße der Vorlage an das neue Band an.`); };
 $('#freq').onchange = e => { const v = num(e.target.value); if (v > 0) { M.f = v; if (v < M.sw.a || v > M.sw.b) { const w = (M.sw.b - M.sw.a) / 2 || v * 0.02; M.sw.a = +(v - w).toFixed(4); M.sw.b = +(v + w).toFixed(4); } } commit(); };
 $('#swA').onchange = e => { M.sw.a = num(e.target.value); commit(); };
@@ -659,7 +753,7 @@ function renderKpis() {
   ];
   el.innerHTML = items.map(([a, b, c, h]) => `<div class="kpi"${stale ? ' style="opacity:.55" title="Modell wurde geändert, Ergebnis veraltet"' : ''}><small>${a}</small><b${h ? ' class="hi"' : ''}>${b}</b> <i>${c}</i></div>`).join('');
 }
-function renderResults() { renderKpis(); drawGeo(); drawPatterns(); draw3d(); renderMatch(); }
+function renderResults() { renderKpis(); drawGeo(); drawPatterns(); draw3d(); renderMatch(); drawRange(); }
 function renderSweep() { drawSwr(); }
 
 /* ================= Zeichnen: Hilfen ================= */
@@ -707,8 +801,12 @@ function drawGeo() {
   const { c, W, H } = g, m = M;
   if (!m.wires.length) { c.fillStyle = col('--mute'); c.fillText('Keine Drähte – Vorlage wählen oder Drähte eingeben.', 16, 40); $('#lgGeo').textContent = ''; return; }
   let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-  m.wires.forEach(w => [[w.x1, w.y1, w.z1], [w.x2, w.y2, w.z2]].forEach(p => p.forEach((v, i) => { mn[i] = Math.min(mn[i], v); mx[i] = Math.max(mx[i], v); })));
-  const gnd = m.gnd.t !== 'free';
+  const ext3 = p => p.forEach((v, i) => { mn[i] = Math.min(mn[i], v); mx[i] = Math.max(mx[i], v); });
+  m.wires.forEach(w => [[w.x1, w.y1, w.z1], [w.x2, w.y2, w.z2]].forEach(ext3));
+  const amn = [...mn], amx = [...mx], gnd = m.gnd.t !== 'free';
+  const mastW = mastWire(m), house = gnd && m.scene?.house ? houseFaces(m) : null;
+  if (mastW) ext3([mastW.x1, mastW.y1, 0]);
+  if (house) house.forEach(f => f.pts.forEach(ext3));
   if (gnd) mn[2] = Math.min(mn[2], 0);
   const ctr = mn.map((v, i) => (v + mx[i]) / 2), ext = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2], 0.1) * 0.62;
   const pr = projector(camGeo, W, H, ctr, ext), ink = col('--ink'), mute = col('--mute'), acc = col('--acc'), gridc = col('--grid'), c2 = col('--c2');
@@ -721,13 +819,16 @@ function drawGeo() {
     for (let y = y0; y <= ctr[1] + sx; y += st) { const a = pr(x0, y, 0), b = pr(ctr[0] + sx, y, 0); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
     c.fillStyle = mute; const lp = pr(x0, y0, 0); c.fillText(`Raster ${fmt(st, st < 1 ? 2 : 0)} m`, lp[0] + 4, lp[1] - 4);
   }
+  // Haus und Mast (Szene)
+  if (house) drawHouse(c, pr, house);
+  if (mastW && !m.scene.msim) { const a = pr(mastW.x1, mastW.y1, mastW.z1), b = pr(mastW.x2, mastW.y2, mastW.z2); c.strokeStyle = mix(col('--mute'), col('--bg'), 0.35); c.lineWidth = 5; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
   // Achsen
   const al = ext * 0.35, o = pr(0, 0, 0);
   [['x', [al, 0, 0]], ['y', [0, al, 0]], ['z', [0, 0, al]]].forEach(([n, v]) => { const p = pr(...v); c.strokeStyle = mute; c.lineWidth = 1; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(o[0], o[1]); c.lineTo(p[0], p[1]); c.stroke(); c.setLineDash([]); c.fillStyle = mute; c.fillText(n, p[0] + 3, p[1] - 3); });
   // Ströme
   const F = R.full, curOk = F && R.key === keyOf(M) && F.p.cur.length;
   const plan = segPlan(m); let imax = 0; if (curOk) F.p.cur.forEach(v => imax = Math.max(imax, v));
-  const order = m.wires.map((w, i) => ({ w, i, d: (pr(w.x1, w.y1, w.z1)[2] + pr(w.x2, w.y2, w.z2)[2]) / 2 })).sort((a, b) => b.d - a.d);
+  const order = allWires(m).map((w, i) => ({ w, i, d: (pr(w.x1, w.y1, w.z1)[2] + pr(w.x2, w.y2, w.z2)[2]) / 2 })).sort((a, b) => b.d - a.d);
   for (const { w, i } of order) {
     const n = plan[i].n;
     for (let s = 0; s < n; s++) {
@@ -744,7 +845,30 @@ function drawGeo() {
   m.loads.forEach(l => mark(l.w, l.pos, q => { c.fillStyle = ink; c.fillRect(q[0] - 4.5, q[1] - 4.5, 9, 9); }));
   m.sources.forEach(s => mark(s.w, s.pos, q => { c.fillStyle = acc; c.beginPath(); c.arc(q[0], q[1], 6, 0, 7); c.fill(); c.strokeStyle = col('--bg'); c.lineWidth = 2; c.stroke(); }));
   const v = validate(m);
-  $('#lgGeo').innerHTML = `<b>${fmt(mx[0] - mn[0], 2)} × ${fmt(mx[1] - mn[1], 2)} × ${fmt(mx[2] - mn[2], 2)} m</b> · ${m.wires.length} Drähte · ${v.total} Segmente · höchster Punkt ${fmt(mx[2], 2)} m${curOk ? ` · I<sub>max</sub> ${fmt(imax * 1000, 1)} mA/V` : ''}`;
+  const mp = mountPoint(m);
+  $('#lgGeo').innerHTML = `<b>${fmt(amx[0] - amn[0], 2)} × ${fmt(amx[1] - amn[1], 2)} × ${fmt(amx[2] - amn[2], 2)} m</b> · ${m.wires.length} Drähte · ${v.total} Segmente · höchster Punkt ${fmt(amx[2], 2)} m${mastW ? ` · Mast ${fmt(mp.z, 1)} m${m.scene.msim ? ' (mitgerechnet)' : ''}` : ''}${curOk ? ` · I<sub>max</sub> ${fmt(imax * 1000, 1)} mA/V` : ''}`;
+}
+function houseFaces(m) {
+  const sc = m.scene, mp = mountPoint(m) || { x: 0, y: 0 }, a = sc.haz * D2R;
+  const u = [Math.cos(a), Math.sin(a)], v = [-Math.sin(a), Math.cos(a)];
+  const C = [mp.x + u[0] * sc.hdist, mp.y + u[1] * sc.hdist], hd = sc.hd / 2, hw = sc.hw / 2, H = sc.hh, T = sc.hh + Math.max(0, sc.hr);
+  const P = (du, dv, z) => [C[0] + u[0] * du + v[0] * dv, C[1] + u[1] * du + v[1] * dv, z];
+  const q = [P(-hd, -hw, 0), P(hd, -hw, 0), P(hd, hw, 0), P(-hd, hw, 0)];
+  const up = p => [p[0], p[1], H], r1 = P(0, -hw, T), r2 = P(0, hw, T);
+  const f = [];
+  for (let i = 0; i < 4; i++) { const a1 = q[i], b1 = q[(i + 1) % 4]; f.push({ k: 'wall', pts: [a1, b1, up(b1), up(a1)] }); }
+  f.push({ k: 'wall', pts: [up(q[0]), up(q[1]), r1] }, { k: 'wall', pts: [up(q[2]), up(q[3]), r2] });
+  f.push({ k: 'roof', pts: [up(q[1]), up(q[2]), r2, r1] }, { k: 'roof', pts: [up(q[3]), up(q[0]), r1, r2] });
+  return f;
+}
+function drawHouse(c, pr, faces) {
+  const bg = col('--bg'), mute = col('--mute'), wall = mix(bg, mute, 0.18), roof = mix(bg, col('--acc'), 0.28);
+  faces.map(f => { const s = f.pts.map(p => pr(...p)); return { f, s, d: s.reduce((a, p) => a + p[2], 0) / s.length }; })
+    .sort((a, b) => b.d - a.d).forEach(({ f, s }) => {
+      c.beginPath(); s.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath();
+      c.globalAlpha = 0.9; c.fillStyle = f.k === 'roof' ? roof : wall; c.fill(); c.globalAlpha = 1;
+      c.strokeStyle = mute; c.lineWidth = 1; c.stroke();
+    });
 }
 function niceStep(x) { const p = 10 ** Math.floor(Math.log10(x)), f = x / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
 
@@ -854,8 +978,9 @@ function lineChart(cv, o) {
   c.textAlign = 'start';
   if (o.hl) o.hl.forEach(([y, lab]) => { c.strokeStyle = mute; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(L, Y(y)); c.lineTo(W - Rp, Y(y)); c.stroke(); c.setLineDash([]); if (lab) c.fillText(lab, W - Rp - c.measureText(lab).width - 2, Y(y) - 4); });
   c.save(); c.beginPath(); c.rect(L, T, pw, ph); c.clip();
-  for (const s of o.series) { c.strokeStyle = s.col; c.lineWidth = s.w || 2; c.setLineDash(s.dash || []); c.beginPath(); s.y.forEach((y, i) => { const p = [X(o.x[i]), Y(clamp(y, o.ylo - 1e6, o.yhi + 1e6))]; i ? c.lineTo(...p) : c.moveTo(...p); }); c.stroke(); c.setLineDash([]); }
+  for (const s of o.series) { const sx = s.x || o.x; c.strokeStyle = s.col; c.lineWidth = s.w || 2; c.setLineDash(s.dash || []); c.beginPath(); s.y.forEach((y, i) => { const p = [X(sx[i]), Y(clamp(y, o.ylo - 1e6, o.yhi + 1e6))]; i ? c.lineTo(...p) : c.moveTo(...p); }); c.stroke(); c.setLineDash([]); }
   c.restore();
+  if (o.xlab) { c.fillStyle = mute; c.textAlign = 'end'; c.fillText(o.xlab, W - Rp, H - 24); c.textAlign = 'start'; }
   if (o.mark != null && o.mark >= x0 && o.mark <= x1) { c.strokeStyle = col('--acc'); c.lineWidth = 1; c.beginPath(); c.moveTo(X(o.mark), T); c.lineTo(X(o.mark), T + ph); c.stroke(); }
 }
 function drawSmith(cv, pts, z0) {
@@ -928,6 +1053,146 @@ function renderMatch() {
   }).join('');
 }
 
+
+/* ================= Reichweite (Abstrahlwinkel → Sprungentfernung) ================= */
+const RE = 6371;
+// Einsprung-Entfernung für eine Reflexion in Höhe h (km) bei Elevation el (°), Spiegelmodell
+function hopDist(el, h) { const d = el * D2R; return 2 * RE * (Math.PI / 2 - d - Math.asin(RE * Math.cos(d) / (RE + h))); }
+// Gewinn in Hauptrichtung über der Entfernung: [[km, dBi], …] aufsteigend
+function distCurve(front, h, hops) {
+  return front.filter(([el]) => el >= 0.5).map(([el, g]) => [hops * hopDist(el, h), g]).sort((a, b) => a[0] - b[0]);
+}
+const frontOf = pt => pt.free ? null : Array.from({ length: pt.nth }, (_, t) => [90 - t * pt.dth, pt.G[t][pt.pm]]);
+const backOf = pt => pt.free ? null : Array.from({ length: pt.nth }, (_, t) => [90 - t * pt.dth, pt.G[t][pt.pb]]);
+function gainAt(pt, el, az) { // bilinear im NEC-Raster
+  const tt = clamp((90 - el) / pt.dth, 0, pt.nth - 1), pp = ((az % 360) + 360) % 360 / pt.dph;
+  const t0 = Math.floor(tt), t1 = Math.min(t0 + 1, pt.nth - 1), p0 = Math.floor(pp) % pt.nph, p1 = (p0 + 1) % pt.nph, ft = tt - t0, fp = pp - Math.floor(pp);
+  const g = (t, p) => Math.max(pt.G[t][p], pt.gm - 60);
+  return (g(t0, p0) * (1 - fp) + g(t0, p1) * fp) * (1 - ft) + (g(t1, p0) * (1 - fp) + g(t1, p1) * fp) * ft;
+}
+const rgbOf = s => s.match(/[\d.]+/g).slice(0, 3).map(Number);
+function heatCol(t, A, B, C) { // 0 = schwach (A) … 0,5 (B) … 1 = Maximum (C)
+  const [P, Q, u] = t < 0.5 ? [A, B, t * 2] : [B, C, (t - 0.5) * 2];
+  return P.map((v, i) => Math.round(v + (Q[i] - v) * u));
+}
+const RNG = 30; // dB Dynamik der Karte
+function drawRange() {
+  const F = R.full, gm = $('#cMap'), g = prep(gm); if (!g) return; const { c, W, H } = g;
+  const h = +$('#rgLayer').value, hops = +$('#rgHops').value;
+  if (!F) { c.fillStyle = col('--mute'); c.fillText('Noch nicht gerechnet.', 16, 40); prep($('#cDist')); return; }
+  const pt = F.pat;
+  if (pt.free) { c.fillStyle = col('--mute'); c.fillText('Die Reichweitenkarte braucht einen Boden (ideal oder real).', 16, 40); const g2 = prep($('#cDist')); $('#lgMap').textContent = ''; $('#lgDist').textContent = ''; return; }
+  const cx = W / 2, cy = H / 2 + 24, Rr = Math.min(W, H - 48) / 2 - 30;
+  const dmax0 = hops * hopDist(0, h), step = dmax0 > 6000 ? 2000 : 1000, dmax = Math.ceil(dmax0 / step) * step;
+  // Elevation aus Entfernung: Tabelle (monoton fallend)
+  const tab = []; for (let e = 0; e <= 90; e += 0.25) tab.push([e, hops * hopDist(e, h)]);
+  const elOf = d => { if (d >= tab[0][1]) return null; let lo = 0, hi = tab.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (tab[mid][1] > d) lo = mid; else hi = mid; } const [e0, d0] = tab[lo], [e1, d1] = tab[hi]; return e0 + (e1 - e0) * (d - d0) / (d1 - d0 || 1); };
+  const A = rgbOf(col('--bg')), B = rgbOf(col('--c2')), C = rgbOf(col('--acc'));
+  const dpr = window.devicePixelRatio || 1, n = Math.max(60, Math.round(2 * Rr * dpr / 2)), off = Object.assign(document.createElement('canvas'), { width: n, height: n }), oc = off.getContext('2d'), img = oc.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const dx = (i + 0.5) / n * 2 - 1, dy = (j + 0.5) / n * 2 - 1, rr = Math.hypot(dx, dy); if (rr > 1) continue;
+    const el = elOf(rr * dmax); if (el == null) continue;
+    const az = Math.atan2(-dx, -dy) / D2R, t = clamp((gainAt(pt, el, az) - pt.gm + RNG) / RNG, 0, 1);
+    const k = (j * n + i) * 4, [r, gg, b] = heatCol(t, A, B, C); img.data[k] = r; img.data[k + 1] = gg; img.data[k + 2] = b; img.data[k + 3] = t <= 0 ? 0 : 255;
+  }
+  oc.putImageData(img, 0, 0);
+  c.imageSmoothingEnabled = true; c.drawImage(off, cx - Rr, cy - Rr, 2 * Rr, 2 * Rr);
+  const mute = col('--mute'), gridc = col('--grid');
+  c.lineWidth = 1; c.strokeStyle = mute; c.globalAlpha = 0.6;
+  for (let d = step; d <= dmax; d += step) { c.beginPath(); c.arc(cx, cy, Rr * d / dmax, 0, 7); c.stroke(); }
+  for (let a = 0; a < 360; a += 30) { const p = [cx - Rr * Math.sin(a * D2R), cy - Rr * Math.cos(a * D2R)]; c.beginPath(); c.moveTo(cx, cy); c.lineTo(p[0], p[1]); c.stroke(); }
+  c.globalAlpha = 1; c.fillStyle = mute; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (let a = 0; a < 360; a += 30) { const p = [cx - (Rr + 14) * Math.sin(a * D2R), cy - (Rr + 14) * Math.cos(a * D2R)]; c.fillText(`${a}°`, p[0], p[1]); }
+  c.textAlign = 'start'; c.textBaseline = 'alphabetic';
+  for (let d = step; d <= dmax; d += step) { const r = Rr * d / dmax; c.fillStyle = col('--ink'); c.fillText(`${(d / 1000).toLocaleString('de-DE')}k km`, cx + 4, cy - r + 14); }
+  c.fillStyle = col('--acc'); c.beginPath(); c.arc(cx, cy, 3.5, 0, 7); c.fill();
+  const dm = hops * hopDist(pt.elMax, h);
+  $('#lgMap').innerHTML = `<b>Reichweitenkarte</b> · ${hops} Sprung${hops > 1 ? 'e' : ''} über ${h} km<br>Maximum ${fmt(pt.gm, 1)} dBi bei ${fmt(pt.elMax, 0)}° → ca. ${fmt(Math.round(dm / 10) * 10, 0)} km, Azimut ${pt.azMax}°`;
+  $('#rgScale').innerHTML = `<span style="display:inline-block;width:120px;height:10px;border-radius:3px;vertical-align:middle;background:linear-gradient(90deg,var(--bg),var(--c2),var(--acc));border:1px solid var(--line)"></span> −${RNG} dB … Maximum`;
+  // Gewinn über Entfernung in Haupt- und Gegenrichtung
+  const fr = distCurve(frontOf(pt), h, hops), bk = distCurve(backOf(pt), h, hops);
+  const yhi = Math.ceil(pt.gm + 1), ylo = Math.floor(pt.gm - RNG);
+  lineChart($('#cDist'), { x: [0, dmax], ylo, yhi, xlab: 'km', series: [{ x: fr.map(q => q[0]), y: fr.map(q => Math.max(q[1], ylo - 5)), col: col('--acc'), w: 2.5 }, { x: bk.map(q => q[0]), y: bk.map(q => Math.max(q[1], ylo - 5)), col: col('--mute'), dash: [6, 4], w: 1.5 }] });
+  $('#lgDist').innerHTML = `<b>Gewinn über Entfernung</b> in dBi<br><b style="color:var(--acc)">—</b> Hauptrichtung ${pt.azMax}° · <b style="color:var(--mute)">- -</b> Gegenrichtung ${(pt.azMax + 180) % 360}°`;
+}
+$('#rgLayer').onchange = () => { drawRange(); drawCmp(); }; $('#rgHops').onchange = () => { drawRange(); drawCmp(); };
+
+/* ================= Vergleich mehrerer Antennen ================= */
+const CMP_COLS = ['--acc', '--c2', '--c3', '--c4', '--c5'];
+let CMP = (store.get('antsim.cmp') || []).filter(e => e && e.el);
+const saveCmp = () => store.set('antsim.cmp', CMP);
+const waitIdle = async () => { while (running) await new Promise(r => setTimeout(r, 120)); };
+async function addCompare() {
+  if (CMP.length >= 5) { status('Höchstens 5 Modelle im Vergleich. Erst eines entfernen.', 'warn'); return; }
+  const v = validate(M); if (v.E.length) { status('Modell enthält Fehler, siehe Hinweise.', 'err'); return; }
+  await waitIdle(); running = true; $('#bStop').hidden = false;
+  try {
+    if (!R.full || R.key !== keyOf(M)) { if (!(await doFull())) return; }
+    if (!R.sweep || R.swKey !== swKeyOf(M)) await doSweep();
+  } catch (e) { status('Fehler: ' + e.message, 'err'); return; }
+  finally { running = false; $('#bStop').hidden = true; if (pending) runAll(pendSweep); }
+  const F = R.full, pt = F.pat, k = patCuts(pt, pt.tm), z = F.inp[0], m = F.m;
+  const used = new Set(CMP.map(e => e.ci)), ci = [0, 1, 2, 3, 4].find(i => !used.has(i));
+  const sw = R.sweep && R.swKey === swKeyOf(M) ? R.sweep.pts.map(p => ({ f: p.f, r: p.r, x: p.x })) : null;
+  CMP.push({ ci, on: true, name: `${m.name || TPL[m.template]?.n || 'Modell'}`, m: clone(M), f: m.f, z0: M.z0, free: pt.free,
+    gm: pt.gm, elMax: pt.elMax, azMax: pt.azMax, fb: pt.fb, azBW: pt.azBW, r: z.r, x: z.x, eff: F.p.pw.eff,
+    el: k.elCut(pt.G), az: k.azCut(pt.G), front: frontOf(pt), sw });
+  saveCmp(); renderCmp(); status(`„${CMP.at(-1).name}“ zum Vergleich hinzugefügt (${CMP.length}/5).`, 'ok');
+}
+function bw2(e) {
+  if (!e.sw) return '–';
+  const ok = e.sw.filter(p => swrOf(p.r, p.x, e.z0) <= 2);
+  if (!ok.length) return 'keine';
+  const a = ok[0].f, b = ok.at(-1).f;
+  return `${fmt((b - a) * 1000, 0)} kHz`;
+}
+function renderCmp() {
+  const t = $('#cmpTab');
+  if (!CMP.length) { t.innerHTML = ''; drawCmp(); return; }
+  t.innerHTML = `<tr><th></th><th>Modell</th><th>MHz</th><th>Gewinn</th><th>Winkel</th><th>V/R</th><th>Öffnung</th><th>Impedanz Ω</th><th>SWR</th><th>SWR ≤ 2</th><th></th></tr>` + CMP.map((e, i) => {
+    const s = swrOf(e.r, e.x, e.z0);
+    return `<tr><td><input type="checkbox" data-ci="${i}" data-k="on"${e.on ? ' checked' : ''} aria-label="anzeigen" style="width:18px;height:18px;accent-color:var(${CMP_COLS[e.ci]})"></td>
+      <td><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(${CMP_COLS[e.ci]});vertical-align:middle;margin-inline-end:6px"></span><input type="text" data-ci="${i}" data-k="name" value="${esc(e.name)}" style="width:170px;min-height:30px;padding:2px 6px;font-size:14px"></td>
+      <td>${fmt(e.f, 3)}</td><td><b>${fmt(e.gm, 2)}</b> dBi</td><td>${fmt(e.elMax, 0)}°</td><td>${fmt(e.fb, 1)} dB</td><td>${e.azBW ? fmt(e.azBW, 0) + '°' : 'rundum'}</td>
+      <td>${fmt(e.r, 1)} ${e.x < 0 ? '−' : '+'} j${fmt(Math.abs(e.x), 1)}</td><td>${s > 99 ? '> 99' : fmt(s, 2)} <small class="note">(${fmt(e.z0, 0)} Ω)</small></td><td>${bw2(e)}</td>
+      <td><button class="btn sm" data-ci="${i}" data-k="load" title="Dieses Modell wieder bearbeiten">Laden</button> <button class="x" data-ci="${i}" data-k="del" aria-label="Entfernen">×</button></td></tr>`;
+  }).join('');
+  drawCmp();
+}
+$('#cmpTab').addEventListener('change', e => { const i = e.target.dataset.ci, k = e.target.dataset.k; if (i == null) return; const en = CMP[+i]; if (k === 'on') en.on = e.target.checked; if (k === 'name') en.name = e.target.value.trim() || en.name; saveCmp(); drawCmp(); });
+$('#cmpTab').addEventListener('click', e => {
+  const b = e.target.closest('button[data-ci]'); if (!b) return; const i = +b.dataset.ci;
+  if (b.dataset.k === 'del') { CMP.splice(i, 1); saveCmp(); renderCmp(); }
+  if (b.dataset.k === 'load') { M = Object.assign(newModel(), clone(CMP[i].m)); commit(); $$('.views .tab').find(t => t.dataset.p === 'vPat').click(); }
+});
+$('#bCmpAdd').onclick = addCompare;
+$('#bCmpClr').onclick = () => { CMP = []; saveCmp(); renderCmp(); };
+function drawCmp() {
+  const vis = CMP.filter(e => e.on), empty = (id, txt) => { const g = prep($(id)); if (g) { g.c.fillStyle = col('--mute'); g.c.fillText(txt, 16, 40); } };
+  ['#lgEl2', '#lgAz2', '#lgSwr2', '#lgDist2'].forEach(id => $(id).innerHTML = '');
+  if (!vis.length) { ['#cEl2', '#cAz2', '#cSwr2', '#cDist2'].forEach(id => empty(id, CMP.length ? 'Alle Modelle ausgeblendet.' : 'Noch keine Modelle im Vergleich.')); return; }
+  const gm = Math.max(...vis.map(e => e.gm)), half = vis.every(e => !e.free);
+  const ser = key => vis.map(e => ({ pts: e[key], col: col(CMP_COLS[e.ci]), w: 2.2 }));
+  polar($('#cEl2'), { half, series: ser('el'), gm });
+  polar($('#cAz2'), { az: true, series: ser('az'), gm });
+  $('#lgEl2').innerHTML = `<b>Elevation</b> (Hauptrichtung)<br>Skala: 0 dB = ${fmt(gm, 2)} dBi`;
+  $('#lgAz2').innerHTML = `<b>Azimut</b> beim besten Abstrahlwinkel`;
+  // SWR
+  const ws = vis.filter(e => e.sw && e.sw.length > 1);
+  if (ws.length) {
+    const fa = Math.min(...ws.map(e => e.sw[0].f)), fb = Math.max(...ws.map(e => e.sw.at(-1).f));
+    lineChart($('#cSwr2'), { x: [fa, fb], ylo: 1, yhi: 4, hl: [[2, '2:1']], series: ws.map(e => ({ x: e.sw.map(p => p.f), y: e.sw.map(p => Math.min(swrOf(p.r, p.x, e.z0), 5)), col: col(CMP_COLS[e.ci]), w: 2.2 })) });
+    $('#lgSwr2').innerHTML = `<b>SWR</b> über der Frequenz (jeweils eigenes Z₀)`;
+  } else empty('#cSwr2', 'Kein Sweep vorhanden.');
+  // Gewinn über Entfernung
+  const gs = vis.filter(e => e.front);
+  if (gs.length) {
+    const h = +$('#rgLayer').value, hops = +$('#rgHops').value, dmax = Math.ceil(hops * hopDist(0, h) / 1000) * 1000, ylo = Math.floor(gm - RNG);
+    lineChart($('#cDist2'), { x: [0, dmax], ylo, yhi: Math.ceil(gm + 1), xlab: 'km', series: gs.map(e => { const q = distCurve(e.front, h, hops); return { x: q.map(a => a[0]), y: q.map(a => Math.max(a[1], ylo - 5)), col: col(CMP_COLS[e.ci]), w: 2.2 }; }) });
+    $('#lgDist2').innerHTML = `<b>Gewinn über Entfernung</b> in dBi, Hauptrichtung<br>${hops} Sprung${hops > 1 ? 'e' : ''} über ${h} km (Einstellung unter „Reichweite“)`;
+  } else empty('#cDist2', 'Entfernungsvergleich nur über Boden.');
+}
+
 /* ================= Import / Export ================= */
 function evalExpr(src, vars) {
   let i = 0; const s = src.replace(/\s+/g, '');
@@ -998,6 +1263,88 @@ function importNec(txt) {
   if (Object.keys(vars).length) warn.push('SY-Variablen ausgewertet (Winkelfunktionen in Grad wie bei 4nec2).');
   return { m, warn };
 }
+/* MMANA-GAL (.maa): Aufbau nach der Formatbeschreibung von OpenNEC (docs/MAA file format.md).
+   Variante A: Titel, Frequenz, Zeile "Drähte Lasten Quellen", Drähte …
+   Variante B: [Titel], [*], Frequenz, ***Wires***, Anzahl, Drähte …
+   Danach optional ***Source***, ***Load***, ***Segmentation***, ***G/H/M/R/AzEl/X***, ###Comment### */
+const isMaa = t => /\*\*\*\s*(wires|source|load)\s*\*\*\*/i.test(t);
+function importMaa(txt) {
+  const m = newModel(), warn = []; m.template = 'free'; m.from = 'MMANA-Import'; m.gnd = { t: 'free', soil: 'avg', e: 13, s: 0.005, fast: false };
+  const L = txt.split(/\r?\n/).map(l => l.trim()), tok = l => (l || '').split(/[\s,;]+/).filter(Boolean);
+  const isNum = t => /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t || '');
+  const hdr = l => { const x = /^\*{3}\s*(.+?)\s*\*{3}$/.exec(l || ''); return x ? x[1].toLowerCase() : null; };
+  let i = 0;
+  const next = () => { while (i < L.length && !L[i]) i++; return L[i]; };
+  // Titel und Frequenz
+  let l0 = next();
+  if (l0 !== '*' && !(tok(l0).length === 1 && isNum(tok(l0)[0]))) { m.name = l0.slice(0, 80); i++; }
+  while (next() === '*') i++;
+  const f = parseFloat(tok(next())[0]); i++;
+  if (!(f > 0)) throw Error('MMANA: Frequenzzeile nicht gefunden.');
+  m.f = f; m.sw = { a: +(f * 0.98).toFixed(4), b: +(f * 1.02).toFixed(4), n: 21 };
+  // Drähte
+  let nw;
+  if (hdr(next()) === 'wires') { i++; nw = parseInt(tok(next())[0]); i++; }
+  else { const c = tok(next()); nw = parseInt(c[0]); i++; }
+  if (!(nw > 0)) throw Error('MMANA: Drahtanzahl nicht gefunden.');
+  for (let k = 0; k < nw; k++) {
+    const t = tok(next()).map(Number); i++;
+    if (t.length < 7 || t.slice(0, 7).some(v => !Number.isFinite(v))) throw Error(`MMANA: Draht ${k + 1} nicht lesbar.`);
+    m.wires.push(W(t[0], t[1], t[2], t[3], t[4], t[5], t[6] * 2000, 'ideal', t[7] > 0 ? Math.round(t[7]) : 0));
+  }
+  // Positionsangaben wie w2c, w3c-1, w5b, w6e2 erst nach Segmentplanung auflösen
+  const pendS = [], pendL = [];
+  const desig = s => { const x = /^[wv](\d+)([cbe])([-+]?\d+)?$/i.exec(s); return x ? { w: +x[1], at: x[2].toLowerCase(), off: +(x[3] || 0) } : null; };
+  let gl = null;
+  while (i < L.length) {
+    const h = hdr(L[i]);
+    if (/^#{3}\s*comment/i.test(L[i])) break;
+    if (!h) { i++; continue; }
+    i++;
+    if (h === 'source' || h === 'load') {
+      const n = parseInt(tok(next())[0]) || 0; i++;
+      for (let k = 0; k < n; k++) {
+        const t = tok(next()); i++;
+        const d = desig(t[0]);
+        if (h === 'source') {
+          if (d) pendS.push({ d, ph: +t[1] || 0, mag: t[2] != null ? +t[2] : 1 });
+          else if (isNum(t[0])) pendS.push({ d: { w: +t[0], seg: +t[1] }, mag: t[2] != null ? +t[2] : 1, ph: +t[3] || 0 });
+        } else {
+          if (d) pendL.push({ d, typ: +t[1], v: t.slice(2, 5).map(Number) });
+          else if (isNum(t[0])) pendL.push({ d: { w: +t[0], seg: +t[1] }, typ: 'rxlc', v: t.slice(2, 6).map(Number) });
+        }
+      }
+    } else if (h.startsWith('g/h/m/r')) { gl = tok(next()).map(Number); i++; }
+  }
+  // Boden, Höhe, Bezugsimpedanz
+  if (gl) {
+    const [gt, H, , Z] = gl;
+    if (gt === 1) m.gnd.t = 'perfect'; else if (gt === 2 || gt === -1) m.gnd.t = 'real';
+    if (m.gnd.t !== 'free' && H > 0) { m.wires.forEach(w => { w.z1 += H; w.z2 += H; }); warn.push(`Aufbauhöhe aus MMANA (${fmt(H, 2)} m) zu allen z-Werten addiert.`); }
+    if (m.gnd.t === 'real') warn.push('MMANA speichert keine Bodenwerte: „Durchschnittlicher Boden“ angesetzt, bitte unter „Frequenz & Boden“ anpassen.');
+    if (Z > 0) m.z0 = Z;
+  }
+  const plan = segPlan(m), seg = (d) => {
+    const p = plan[d.w - 1]; if (!p) return null;
+    const n = p.n; let s;
+    if (d.seg != null) s = d.seg;
+    else s = d.at === 'b' ? 1 + d.off : d.at === 'e' ? n - Math.abs(d.off) : Math.round((n + 1) / 2) + d.off;
+    s = clamp(s, 1, n); return { w: d.w, pos: +((s - 0.5) / n * 100).toFixed(3) };
+  };
+  pendS.forEach(q => { const r = seg(q.d); if (r) m.sources.push(S(r.w, r.pos, q.mag, q.ph)); else warn.push('Quelle auf unbekanntem Draht übersprungen.'); });
+  const om = 2 * Math.PI * m.f * 1e6;
+  pendL.forEach(q => {
+    const r = seg(q.d); if (!r) { warn.push('Last auf unbekanntem Draht übersprungen.'); return; }
+    const v = q.v.map(x => Number.isFinite(x) ? x : 0);
+    if (q.typ === 0) { const R = v[2] > 0 && v[0] > 0 ? om * v[0] * 1e-6 / v[2] : 0; m.loads.push({ w: r.w, pos: r.pos, t: 'ser', R: +R.toPrecision(6), L: v[0], C: v[1], X: 0 }); }
+    else if (q.typ === 1) m.loads.push({ w: r.w, pos: r.pos, t: 'fix', R: v[0], X: v[1], L: 0, C: 0 });
+    else if (q.typ === 'rxlc') m.loads.push({ w: r.w, pos: r.pos, t: 'ser', R: v[0], L: v[2], C: v[3], X: 0 });
+    else warn.push(`Lasttyp ${q.typ} wird nicht unterstützt und wurde übersprungen.`);
+  });
+  if (pendL.length) warn.push('MMANA-Lasten: Typ 0 als L (µH), C (pF) mit Güte Q in Reihe, Typ 1 als R + jX übernommen. Bitte Werte prüfen.');
+  warn.push('Leitermaterial wird aus MMANA nicht übernommen (verlustfrei angesetzt), MMANA-Segmentierung durch die eigene ersetzt.');
+  return { m, warn };
+}
 function modal(html) { $('#dlg').innerHTML = html + `<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-close>Schließen</button></div>`; $('#modal').classList.add('on'); $('#dlg').querySelector('button,textarea,input')?.focus(); }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.hasAttribute('data-close')) $('#modal').classList.remove('on'); });
 document.addEventListener('keydown', e => {
@@ -1023,8 +1370,8 @@ $('#bSave').onclick = () => {
   $('#cpJson').onclick = e => copy(json, e.target); $('#dlJson').onclick = () => download(fileBase() + '.json', json);
 };
 $('#bOpen').onclick = () => {
-  modal(`<h2>Öffnen / Importieren</h2><p>NEC-Datei (.nec, z. B. aus 4nec2) oder Projektdatei (.json) wählen, oder den Inhalt einfügen.</p>
-    <input type="file" id="imFile" accept=".nec,.nec2,.txt,.json">
+  modal(`<h2>Öffnen / Importieren</h2><p>NEC-Datei (.nec, aus 4nec2, EZNEC-Export, Antenna Magic, xnec2c …), MMANA-GAL-Datei (.maa) oder Projektdatei (.json) wählen, oder den Inhalt einfügen.</p>
+    <input type="file" id="imFile" accept=".nec,.nec2,.txt,.json,.maa,.mma">
     <textarea id="imTxt" placeholder="CM Beispiel&#10;GW 1 21 0 -5 10 0 5 10 0.001&#10;GE 1&#10;GN 1&#10;EX 0 1 11 0 1 0&#10;FR 0 1 0 0 14.2 0&#10;EN" style="margin-top:8px"></textarea>
     <div class="row" style="margin-top:6px"><button class="btn pri" id="imGo">Übernehmen</button></div><div id="imMsg"></div>`);
   $('#imFile').onchange = async e => { const f = e.target.files[0]; if (f) $('#imTxt').value = await f.text(); };
@@ -1032,8 +1379,8 @@ $('#bOpen').onclick = () => {
     const t = $('#imTxt').value.trim(); if (!t) return;
     try {
       if (t.startsWith('{')) { const m = Object.assign(newModel(), JSON.parse(t)); M = m; commit(); $('#modal').classList.remove('on'); return; }
-      const { m, warn } = importNec(t);
-      if (!m.wires.length) { $('#imMsg').innerHTML = '<div class="msg e">Keine GW-Karten gefunden.</div>'; return; }
+      const { m, warn } = isMaa(t) ? importMaa(t) : importNec(t);
+      if (!m.wires.length) { $('#imMsg').innerHTML = '<div class="msg e">Keine Drähte gefunden (weder NEC-GW-Karten noch MMANA-Drähte).</div>'; return; }
       M = m; commit(); runAll(true);
       $('#imMsg').innerHTML = `<div class="msg i">${m.wires.length} Drähte, ${m.sources.length} Quelle(n), ${m.loads.length} Last(en) übernommen.</div>` + [...new Set(warn)].map(w => `<div class="msg w">${esc(w)}</div>`).join('');
     } catch (e) { $('#imMsg').innerHTML = `<div class="msg e">${esc(e.message)}</div>`; }
@@ -1056,6 +1403,11 @@ $('#bHelp').onclick = () => modal(`<h2>Hilfe</h2>
   <li>Unter „Frequenz &amp; Boden“ Band, Bezugsimpedanz und Boden einstellen.</li><li>„Auf Resonanz trimmen“ verändert die Hauptlänge, bis der Blindanteil X bei der Rechenfrequenz null ist.</li>
   <li>Für eigene Konstruktionen „Als freie Geometrie bearbeiten“ oder direkt Drähte eingeben. Traps und Verlängerungsspulen unter „Speisung &amp; Lasten“.</li>
   <li>„Speichern / Export“ liefert eine .nec-Datei für 4nec2, EZNEC (Import) oder xnec2c. „Link teilen“ verschickt das Modell als Adresse.</li></ol>
+  <h3>Mast, Reichweite, Vergleich</h3><ul>
+  <li><b>Mast &amp; Haus</b> (unter „Frequenz &amp; Boden“): „Antenne auf diese Höhe setzen“ hebt oder senkt die Antenne, sodass ihr Montagepunkt auf der Mastspitze sitzt. Der Mast kann als geerdetes Stahlrohr mitgerechnet werden, das Haus ist nur Kulisse.</li>
+  <li><b>Reichweite:</b> rechnet jeden Abstrahlwinkel in die Sprungentfernung über die E- oder F2-Schicht um. So sieht man, ob eine Antenne eher Europa (steil) oder DX (flach) bedient.</li>
+  <li><b>Vergleich:</b> Modell einstellen, „Aktuelles Modell hinzufügen“, nächstes Modell einstellen, wieder hinzufügen. Bis zu fünf Antennen werden überlagert.</li>
+  <li><b>Andere Programme:</b> Austausch mit EZNEC, 4nec2, Antenna Magic und anderen über .nec-Dateien; MMANA-GAL-Dateien (.maa) lassen sich direkt öffnen.</li></ul>
   <h3>Koordinaten</h3><p>x und y waagerecht, z = Höhe über Boden, alles in Metern. Azimut 0° zeigt in +x-Richtung, 90° in +y-Richtung. Elevation 0° ist der Horizont.</p>
   <h3>Grenzen von NEC-2</h3><ul>
   <li>Drähte dürfen nicht in oder unter dem Boden liegen. Bodennahe Radials etwas anheben (einige cm); eingegrabene Radials lassen sich nicht rechnen.</li>
@@ -1084,7 +1436,7 @@ $$('.tabs').forEach(tb => tb.addEventListener('click', e => {
   tb.querySelectorAll('.tab').forEach(t => { t.setAttribute('aria-selected', t === b); $('#' + t.dataset.p).classList.toggle('on', t === b); });
   requestAnimationFrame(redrawVisible);
 }));
-function redrawVisible() { drawGeo(); drawPatterns(); draw3d(); drawSwr(); }
+function redrawVisible() { drawGeo(); drawPatterns(); draw3d(); drawSwr(); drawRange(); drawCmp(); }
 function renderAll() {
   renderTplList(); renderTplBody(); renderWires(); renderFeed(); renderEnv(); renderStore();
   renderKpis(); drawGeo(); drawSwr(); renderMatch(); showMsgs(validate(M));
@@ -1111,7 +1463,7 @@ $('.runbar').insertAdjacentHTML('afterbegin', '<div id="msgs" style="flex-basis:
   if (m && m.wires) M = Object.assign(newModel(), m); else { M.params = TPL.dipole.def(C0 / M.f); applyTemplate(M); }
   if (M.template !== 'free' && TPL[M.template] && !M.params) M.params = TPL[M.template].def(C0 / M.f);
   engine.boot = engine.init();
-  commit();
+  commit(); renderCmp();
   try { await engine.boot; status('Rechenkern bereit.', 'ok'); }
   catch (e) { status('Rechenkern konnte nicht geladen werden: ' + e.message, 'err'); }
 })();

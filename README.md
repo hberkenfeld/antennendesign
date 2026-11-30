@@ -6,12 +6,15 @@ Kein Server, keine Installation: `index.html` öffnen und loslegen.
 
 ## Funktionen
 
-- **Vorlagen mit Reglern:** Dipol/Inverted-V, OCF/Windom, EFHW, Vertikal mit Radials, Inverted-L, Yagi (2–8 Elemente), Moxon, Quad-/Delta-Loop, zwei phasengesteuerte Verticals
+- **Vorlagen mit Reglern:** Dipol/Inverted-V, OCF/Windom, EFHW, Vertikal mit Radials, Inverted-L, Yagi (2–8 Elemente), Moxon, Hex-Beam (G3TXQ-Breitband), Quad-/Delta-Loop, zwei phasengesteuerte Verticals
 - **Auf Resonanz trimmen:** Hauptlänge wird variiert, bis X = 0
 - **Freie Geometrie:** Draht-Editor (Koordinaten, Durchmesser, Segmente, Material), mehrere Quellen mit Phase, Lasten (Serie/Parallel-RLC, Traps, R+jX), Leitungen (TL)
 - **Boden:** Freiraum, ideal, real (Sommerfeld-Norton oder schnelle Näherung) mit Bodenart-Presets
 - **Ergebnisse:** Impedanz, SWR, Gewinn (dBi), Abstrahlwinkel, Vor/Rück, Öffnungswinkel, Wirkungsgrad, Elevations- und Azimutdiagramm (ARRL-Maßstab, Polarisation, Referenzkurve), 3D-Diagramm, Stromverteilung, SWR-/R-/X-Sweep, Smith-Diagramm, L-Glied-Anpassung
-- **Import/Export:** NEC-Dateien (inkl. 4nec2-`SY`-Variablen), Projekt-JSON, Teilen per Link, Modelle im Browser speichern
+- **Import/Export:** NEC-Dateien (inkl. 4nec2-`SY`-Variablen; Austausch mit EZNEC, 4nec2, Antenna Magic u. a.), MMANA-GAL-Dateien (.maa, Import), Projekt-JSON, Teilen per Link, Modelle im Browser speichern
+- **Mast & Haus:** Antenne per Knopfdruck auf Montagehöhe setzen, Mast optional als geerdetes Stahlrohr mitrechnen, Haus als Größenvergleich in der Geometrieansicht
+- **Reichweite:** Abstrahlwinkel → Sprungentfernung (E- oder F2-Schicht, 1–3 Sprünge) als Karte und als Gewinn-über-Entfernung-Kurve
+- **Vergleich:** bis zu 5 Antennen mit überlagerten Richtdiagrammen, SWR- und Entfernungskurven plus Kennwerttabelle
 
 ## Aufbau
 
